@@ -1,0 +1,929 @@
+// This source code is subject to the terms of the Mozilla Public License 2.0 at https://mozilla.org/MPL/2.0/
+// @version=6
+indicator("TD Sequential (Ultimate Standard) - DeMark Style", 
+     overlay=true, max_lines_count=500, max_labels_count=500, max_boxes_count=500)
+// ===============================
+// 1. INPUTS
+// ===============================
+groupSeq  = "TD Sequential & Combo"
+groupTDST = "TDST & Risk Management"
+groupVis  = "Visuals"
+groupFilt = "Signal Filters"
+groupMA   = "Moving Averages (MA Cross)"
+groupRSI  = "RSI Momentum Guard"
+groupADX  = "ADX / DI Filter"
+groupPan  = "Stats Panel"
+groupProf = "Profiles"
+// --- TD SEQUENTIAL & COMBO ---
+// Display
+showSetup       = input.bool(true, "Show Setup (1-9)", group=groupSeq)
+showSetupProgress = input.bool(false, "Show Setup Progress (1-8)", group=groupSeq)
+hideSetup18     = input.bool(true, "Hide 1-8 on Completion", group=groupSeq)
+showSeqCD       = input.bool(true, "Show Sequential Countdown (13)", group=groupSeq)
+showSeqCDProgress = input.bool(false, "Show Seq Countdown Progress (1-12)", group=groupSeq)
+showComboCD     = input.bool(true, "Show Combo Countdown (13)", group=groupSeq)
+showComboCDProgress = input.bool(false, "Show Combo Countdown Progress (1-12)", group=groupSeq)
+showPerfection  = input.bool(true, "Show Perfection ('P')", group=groupSeq)
+dispFullSeries  = input.string("Active only", "Display full series count", options=["Active only", "All completed"], group=groupSeq)
+// Setup Rules
+barsToSetup     = input.int(9, "Bars to Setup", group=groupSeq)
+setupLookback   = input.int(4, "Bars to look back", group=groupSeq)
+setupEqual      = input.bool(false, "Setup compare (Equal)", group=groupSeq) 
+setupRisk       = input.bool(true, "Enable Setup Risk Level", group=groupSeq)
+setupRiskZone   = input.bool(true, "Enable Setup Risk Level Zone", group=groupSeq)
+// Countdown Rules
+barsToCD        = input.int(13, "Bars to Countdown", group=groupSeq)
+cdLookback      = input.int(2, "Bars to look back", group=groupSeq)
+cdCompare       = input.string("Close", "Countdown comparison value", options=["Close", "Low/High"], group=groupSeq)
+termCountPrice  = input.string("Close", "Termination Count price value", options=["Close", "Open"], group=groupSeq)
+cdEqual         = input.bool(true, "Countdown compare (With equal)", group=groupSeq)
+// Combo Settings
+comboVersion    = input.string("Standard", "Combo Version", options=["Standard", "Conservative", "Aggressive"], group=groupSeq)
+// Qualifiers
+useIntersection = input.bool(false, "Enable Intersection", group=groupSeq)
+useDeferral8    = input.bool(false, "8 vs 5 Qualifier", group=groupSeq)
+useDeferral13   = input.bool(true,  "Last vs 8 Qualifier (13 vs 8)", group=groupSeq)
+// Recycle & Cancel
+recycle22       = input.bool(true, "Enable Recycle (Setup Count 22)", group=groupSeq)
+recycleCount    = input.int(22, "Setup Count for Recycle", group=groupSeq)
+cancelOpp       = input.bool(true, "Reverse Setup (Cancel on Opposing)", group=groupSeq)
+cancelTDST      = input.bool(true, "TDST Rule (Cancel on TDST Break)", group=groupSeq)
+// --- TDST & RISK ---
+showTDST        = input.bool(true, "Show TDST Lines", group=groupTDST)
+useBreakoutQual = input.bool(true, "Enable Breakout Qualifiers (Solid/Dashed)", group=groupTDST)
+showTDSTLbl     = input.bool(true, "Show TDST Labels", group=groupTDST)
+showRisk        = input.bool(true, "Enable Risk Level (Countdown)", group=groupTDST)
+showRiskZone    = input.bool(true, "Enable Risk Level Zone (Countdown)", group=groupTDST)
+riskMult        = input.float(1.0, "Risk Multiplier (for SL)", step=0.1, group=groupTDST)
+// --- VISUALS ---
+labelSize       = input.string(size.tiny, "Label Size", options=[size.tiny, size.small, size.normal], group=groupVis)
+fadeAlpha       = input.int (80,    "Fade alpha on fail (0-100)", minval=0, maxval=100, group=groupVis)
+showTradeLbl    = input.bool(true,  "Show Trade Labels (B/S)", group=groupVis)
+// --- MA CROSS / CLOUD ---
+showMA50        = input.bool(true,  "Show MA 50", group=groupMA)
+showMA200       = input.bool(true,  "Show MA 200", group=groupMA)
+maType          = input.string("SMA", "MA type", options=["SMA","EMA"], group=groupMA)
+shadeCloud      = input.bool(true,  "Shade Cloud", group=groupMA)
+showCross       = input.bool(true,  "Show MA Cross Signals", group=groupMA)
+useMATrend      = input.bool(true,  "MA trend filter", group=groupMA)
+useMABounce     = input.bool(true,  "Require bounce near MA", group=groupMA)
+maTolATR        = input.float(0.5, "Bounce tolerance (xATR)", step=0.1, group=groupMA)
+// --- FILTERS ---
+signalMode      = input.string("TD+RSI+ADX+Vol", "Signal mode", options=["TD Only", "TD+RSI+ADX+Vol", "All filters"], group=groupFilt)
+useVolConfirm   = input.bool(true, "Volume/Range confirmation", group=groupFilt)
+volLen          = input.int  (20,   "Volume MA length", minval=2, group=groupFilt)
+volMul          = input.float(1.3,  "Volume spike xMA", step=0.1, minval=0.5, group=groupFilt)
+rngMul          = input.float(1.0,  "Range spike xATR", step=0.1, minval=0.5, group=groupFilt)
+useTrend        = input.bool(false, "HTF Trend filter (EMA)", group=groupFilt)
+trendTF         = input.string("D", "HTF for trend", options=["240","D","W","M"], group=groupFilt)
+trendEMALen     = input.int  (50,   "EMA length (HTF)", minval=2, group=groupFilt)
+useAnchVWAP     = input.bool(true, "Anchor VWAP filter", group=groupFilt)
+// --- RSI GUARD (REFINED) ---
+useRSI          = input.bool(true, "Use RSI Filter", group=groupRSI)
+rsiLen          = input.int(14, "RSI Length", group=groupRSI)
+rsiMode         = input.string("Avoid Strong Trends", "RSI Filter Mode", options=["Avoid Strong Trends", "Require Extremes"], group=groupRSI)
+rsiOS           = input.int(30, "RSI Strong Down (<)", group=groupRSI)
+rsiOB           = input.int(70, "RSI Strong Up (>)", group=groupRSI)
+rsiAvoidNeutral = input.bool(false, "Avoid Neutral Zone (45-55)", group=groupRSI)
+// --- MFI (Money Flow Index) ---
+groupMFI        = "Money Flow Index (MFI)"
+useMFI          = input.bool(false, "Use MFI Filter", group=groupMFI)
+mfiLen          = input.int(14, "MFI Length", group=groupMFI)
+mfiOS           = input.int(20, "MFI Oversold (<)", group=groupMFI)
+mfiOB           = input.int(80, "MFI Overbought (>)", group=groupMFI)
+mfiMode         = input.string("Reversal", "MFI Mode", options=["Reversal", "Trend"], group=groupMFI)
+// --- RVOL (Relative Volume) ---
+groupRVOL       = "Relative Volume (RVOL)"
+useRVOL         = input.bool(false, "Use RVOL Filter", group=groupRVOL)
+rvolLen         = input.int(20, "Avg Volume Length", group=groupRVOL)
+rvolThresh      = input.float(1.5, "RVOL Threshold (xAvg)", step=0.1, group=groupRVOL)
+showRVOL        = input.bool(true, "Color bars on High RVOL", group=groupRVOL)
+colRVOL         = input.color(color.new(color.yellow, 0), "High RVOL Color", group=groupRVOL)
+// --- ADX ---
+useADX          = input.bool(true,   "Use ADX filter",       group=groupADX)
+adxLen          = input.int (14,     "ADX length",           minval=2, group=groupADX)
+adxMin          = input.float(18.0,  "Min ADX",              step=0.5, group=groupADX)
+diGapMin        = input.float(2.0,   "Min DI gap",           step=0.1, group=groupADX)
+adxNeedRise     = input.bool(true,   "Require ADX rising",   group=groupADX)
+adxRelaxMA      = input.float(2.0,   "Relax ADX if Strong MA", step=0.5, group=groupADX)
+// --- ZIGZAG (Elliott/Harmonic Aid) ---
+groupZZ         = "ZigZag (Wave Helper)"
+showZigZag      = input.bool(false, "Show ZigZag", group=groupZZ)
+zzDepth         = input.int(10, "ZigZag Depth", minval=2, group=groupZZ)
+colZZ           = input.color(color.new(color.gray, 50), "ZigZag Color", group=groupZZ)
+// --- HARMONIC PATTERNS ---
+groupHarm       = "Harmonic Patterns"
+showHarmonic    = input.bool(true, "Show Harmonic Patterns", group=groupHarm)
+harmTol         = input.float(0.05, "Pattern Tolerance (+/- %)", step=0.01, group=groupHarm)
+showTargets     = input.bool(true, "Show Targets/Stops", group=groupHarm)
+// --- STATS PANEL ---
+showPanel       = input.bool(true, "Show Stats Panel", group=groupPan)
+lookbackBars    = input.int (500,  "Stats Lookback", minval=50, group=groupPan)
+failBars        = input.int (6,     "Fail window (bars)", minval=1, group=groupPan)
+ftAtrLen        = input.int (14,    "ATR len for FT", minval=2, group=groupPan)
+ftAtrMult       = input.float(0.5,  "Required move (xATR)", step=0.1, group=groupPan)
+// --- PROFILES ---
+profile         = input.string("Custom","Profile", options=["Custom","Intraday","Swing","Conservative"], group=groupProf)
+applyProf       = input.bool(true, "Apply profile defaults", group=groupProf)
+// ===============================
+// 2. PROFILE OVERRIDES
+// ===============================
+effUseVolConfirm = applyProf and profile!="Custom" ? true : useVolConfirm
+effVolMul        = applyProf and profile!="Custom" ? (profile=="Intraday" ? 1.4 : profile=="Swing" ? 1.3 : 1.5) : volMul
+effRngMul        = applyProf and profile!="Custom" ? (profile=="Intraday" ? 1.1 : profile=="Swing" ? 1.0 : 1.2) : rngMul
+effUseTrend      = applyProf and profile!="Custom" ? true : useTrend
+effTrendTF       = applyProf and profile!="Custom" ? (profile=="Intraday" ? "D" : profile=="Swing" ? "W" : "W") : trendTF
+effTrendEMALen   = applyProf and profile!="Custom" ? 50 : trendEMALen
+effUseAnchVWAP   = applyProf and profile!="Custom" ? true : useAnchVWAP
+effUseMATrend    = applyProf and profile!="Custom" ? true : useMATrend
+effUseMABounce   = applyProf and profile!="Custom" ? true : useMABounce
+effMaTolATR      = applyProf and profile!="Custom" ? (profile=="Intraday" ? 0.6 : profile=="Swing" ? 0.5 : 0.7) : maTolATR
+effUseADX        = applyProf and profile!="Custom" ? true : useADX
+effAdxLen        = applyProf and profile!="Custom" ? 14 : adxLen
+effAdxMin        = applyProf and profile!="Custom" ? (profile=="Intraday" ? 20.0 : profile=="Swing" ? 20.0 : 25.0) : adxMin
+effDiGapMin      = applyProf and profile!="Custom" ? (profile=="Intraday" ? 2.5 : profile=="Swing" ? 2.0 : 3.0) : diGapMin
+effAdxNeedRise   = applyProf and profile!="Custom" ? (profile=="Intraday" ? true : profile=="Swing" ? false : true) : adxNeedRise
+// ===============================
+// 3. GLOBAL CALCULATIONS
+// ===============================
+atrFT  = ta.atr(ftAtrLen)
+rng    = high - low
+// RSI Logic (Refined)
+rsiVal = ta.rsi(close, rsiLen)
+// Mode: Avoid Strong Trends (Default)
+bool rsiGuardBuy = true
+bool rsiGuardSell = true
+if useRSI
+    if rsiMode == "Avoid Strong Trends"
+        if rsiVal <= rsiOS
+            rsiGuardBuy := false
+        if rsiVal >= rsiOB
+            rsiGuardSell := false
+            
+    else if rsiMode == "Require Extremes"
+        if rsiVal > rsiOS
+            rsiGuardBuy := false
+        if rsiVal < rsiOB
+            rsiGuardSell := false
+    if rsiAvoidNeutral
+        if rsiVal >= 45 and rsiVal <= 55
+            rsiGuardBuy := false
+            rsiGuardSell := false
+rsiBuyOK  = rsiGuardBuy
+rsiSellOK = rsiGuardSell
+// MA & Cloud
+f_ma(src, len) => maType == "SMA" ? ta.sma(src, len) : ta.ema(src, len)
+ma50  = f_ma(close, 50)
+ma200 = f_ma(close, 200)
+bullRegime = not na(ma50) and not na(ma200) and ma50 >  ma200
+bearRegime = not na(ma50) and not na(ma200) and ma50 <= ma200
+// MA Cross Signals
+bool maCrossUp = ta.crossover(ma50, ma200)
+bool maCrossDn = ta.crossunder(ma50, ma200)
+// ADX
+dmPlus  = math.max(ta.change(high), 0.0)
+dmMinus = math.max(-ta.change(low),  0.0)
+tr      = ta.rma(ta.tr(true), effAdxLen)
+pdm_raw = dmPlus > dmMinus ? dmPlus : 0.0
+mdm_raw = dmMinus > dmPlus ? dmMinus : 0.0
+pdm     = ta.rma(pdm_raw, effAdxLen)
+mdm     = ta.rma(mdm_raw, effAdxLen)
+plusDI  = tr > 0 ? 100.0 * pdm / tr : 0.0
+minusDI = tr > 0 ? 100.0 * mdm / tr : 0.0
+dx      = (plusDI + minusDI) > 0 ? 100.0 * math.abs(plusDI - minusDI) / (plusDI + minusDI) : 0.0
+adx     = ta.rma(dx, effAdxLen)
+// Helper Functions for TD
+f_trueRange() => math.max(high, close[1]) - math.min(low, close[1])
+f_trueLow() => math.min(low, close[1])
+f_trueHigh() => math.max(high, close[1])
+// ===============================
+// 4. TD SEQUENTIAL (ADVANCED LOGIC)
+// ===============================
+var int buySetup = 0
+var int sellSetup = 0
+var bool buySetupPerfect = false
+var bool sellSetupPerfect = false
+// --- Price Flip ---
+bool bearishFlip = close[1] > close[setupLookback+1] and close < close[setupLookback]
+bool bullishFlip = close[1] < close[setupLookback+1] and close > close[setupLookback]
+// --- Setup Counting ---
+bool buyCond = setupEqual ? close <= close[setupLookback] : close < close[setupLookback]
+bool sellCond = setupEqual ? close >= close[setupLookback] : close > close[setupLookback]
+if buyCond
+    if buySetup == 0 and not bearishFlip
+        buySetup := 0
+    else
+        buySetup += 1
+    sellSetup := 0
+else
+    buySetup := 0
+if sellCond
+    if sellSetup == 0 and not bullishFlip
+        sellSetup := 0
+    else
+        sellSetup += 1
+    buySetup := 0
+else
+    sellSetup := 0
+// --- Setup Perfection (Strict) ---
+// Buy: Low of 8 OR 9 < Low of 6 AND 7
+buySetupPerfect := false
+if buySetup == barsToSetup
+    bool cond8 = low[1] < low[2] and low[1] < low[3] // Low 8 < Low 7 and Low 6
+    bool cond9 = low    < low[2] and low    < low[3] // Low 9 < Low 7 and Low 6
+    if cond8 or cond9
+        buySetupPerfect := true
+// Sell: High of 8 OR 9 > High of 6 AND 7
+sellSetupPerfect := false
+if sellSetup == barsToSetup
+    bool cond8 = high[1] > high[2] and high[1] > high[3]
+    bool cond9 = high    > high[2] and high    > high[3]
+    if cond8 or cond9
+        sellSetupPerfect := true
+// --- Recycle (Setup Count) ---
+bool buySetupRecycle = buySetup == recycleCount
+bool sellSetupRecycle = sellSetup == recycleCount
+// ===============================
+// 5. TDST & RISK (CORRECTED)
+// ===============================
+// TDST Logic:
+// Buy Setup (9 Down) -> Creates TDST RESISTANCE (Highest True High of the setup)
+// Sell Setup (9 Up)  -> Creates TDST SUPPORT (Lowest True Low of the setup)
+var float minTrueLow = na
+var float maxTrueHigh = na
+// Track Max High during Buy Setup (for Resistance)
+if buySetup == 1
+    maxTrueHigh := f_trueHigh()
+else if buySetup > 1 and buySetup <= barsToSetup
+    maxTrueHigh := math.max(maxTrueHigh, f_trueHigh())
+// Track Min Low during Sell Setup (for Support)
+if sellSetup == 1
+    minTrueLow := f_trueLow()
+else if sellSetup > 1 and sellSetup <= barsToSetup
+    minTrueLow := math.min(minTrueLow, f_trueLow())
+var float tdstSupport = na
+var float tdstResistance = na
+if buySetup == barsToSetup
+    tdstResistance := maxTrueHigh // Buy Setup creates Resistance
+if sellSetup == barsToSetup
+    tdstSupport := minTrueLow     // Sell Setup creates Support
+// ===============================
+// 6. TD COUNTDOWN (ADVANCED)
+// ===============================
+var bool inBuyCD = false
+var bool inSellCD = false
+var int buyCD = 0
+var int sellCD = 0
+var float[] buyCD_Closes = array.new_float()
+var float[] sellCD_Closes = array.new_float()
+// --- Combo Variables ---
+var bool inBuyCombo = false
+var bool inSellCombo = false
+var int buyCombo = 0
+var int sellCombo = 0
+var float prevComboLow = na
+var float prevComboHigh = na
+var float prevComboClose = na
+// --- State Management ---
+if buySetup == barsToSetup
+    inBuyCD := true
+    buyCD := 0
+    array.clear(buyCD_Closes)
+    if cancelOpp
+        inSellCD := false, sellCD := 0, array.clear(sellCD_Closes)
+if sellSetup == barsToSetup
+    inSellCD := true
+    sellCD := 0
+    array.clear(sellCD_Closes)
+    if cancelOpp
+        inBuyCD := false, buyCD := 0, array.clear(buyCD_Closes)
+if buySetup == 1
+    inBuyCombo := true
+    buyCombo := 0
+    prevComboLow := na
+    prevComboClose := na
+if sellSetup == 1
+    inSellCombo := true
+    sellCombo := 0
+    prevComboHigh := na
+    prevComboClose := na
+// Recycle Logic (Reset Countdown on Setup 22)
+bool recycleBuy = recycle22 and buySetupRecycle
+bool recycleSell = recycle22 and sellSetupRecycle
+if recycleBuy
+    inBuyCD := true, buyCD := 0, array.clear(buyCD_Closes)
+    inBuyCombo := true, buyCombo := 0, prevComboLow := na
+if recycleSell
+    inSellCD := true, sellCD := 0, array.clear(sellCD_Closes)
+    inSellCombo := true, sellCombo := 0, prevComboHigh := na
+if cancelOpp and buySetup == barsToSetup
+    inSellCD := false, sellCD := 0
+    inSellCombo := false, sellCombo := 0
+if cancelOpp and sellSetup == barsToSetup
+    inBuyCD := false, buyCD := 0
+    inBuyCombo := false, buyCombo := 0
+if cancelTDST
+    if inBuyCD and not na(tdstResistance) and f_trueLow() > tdstResistance
+        inBuyCD := false, buyCD := 0
+    if inSellCD and not na(tdstSupport) and f_trueHigh() < tdstSupport
+        inSellCD := false, sellCD := 0
+// --- Sequential Counting ---
+bool buy13 = false
+bool sell13 = false
+bool buyDefer = false
+bool sellDefer = false
+f_cdBuy(src, target) => cdEqual ? src <= target : src < target
+f_cdSell(src, target) => cdEqual ? src >= target : src > target
+float buySrc = cdCompare == "Close" ? close : low
+float sellSrc = cdCompare == "Close" ? close : high
+float buyTarget = cdCompare == "Close" ? close[cdLookback] : low[cdLookback]
+float sellTarget = cdCompare == "Close" ? close[cdLookback] : high[cdLookback]
+// Termination Count (13th Bar)
+float buySrcTerm = termCountPrice == "Close" ? close : open
+float sellSrcTerm = termCountPrice == "Close" ? close : open
+if inBuyCD and buyCD < barsToCD
+    bool intersectionFail = false
+    if useIntersection and buyCD == 0
+        intersectionFail := false // Placeholder for intersection logic
+    // Use Termination Price for last bar
+    float src = buyCD == barsToCD - 1 ? buySrcTerm : buySrc
+    
+    if not intersectionFail and f_cdBuy(src, buyTarget)
+        bool defer = false
+        if useDeferral8 and buyCD == 7
+            if not (low <= close[5])
+                defer := true
+        if useDeferral13 and buyCD == barsToCD - 1
+            float c8 = array.size(buyCD_Closes) >= 8 ? array.get(buyCD_Closes, 7) : na
+            if not na(c8) and not (low <= c8)
+                defer := true
+        
+        if defer
+            buyDefer := true
+        else
+            buyCD += 1
+            array.push(buyCD_Closes, close)
+            if buyCD == barsToCD
+                buy13 := true
+if inSellCD and sellCD < barsToCD
+    // Use Termination Price for last bar
+    float src = sellCD == barsToCD - 1 ? sellSrcTerm : sellSrc
+    if f_cdSell(src, sellTarget)
+        bool defer = false
+        if useDeferral8 and sellCD == 7
+            if not (high >= close[5])
+                defer := true
+        if useDeferral13 and sellCD == barsToCD - 1
+            float c8 = array.size(sellCD_Closes) >= 8 ? array.get(sellCD_Closes, 7) : na
+            if not na(c8) and not (high >= c8)
+                defer := true
+        
+        if defer
+            sellDefer := true
+        else
+            sellCD += 1
+            array.push(sellCD_Closes, close)
+            if sellCD == barsToCD
+                sell13 := true
+if buy13
+    inBuyCD := false, buyCD := 0
+if sell13
+    inSellCD := false, sellCD := 0
+// --- Combo Counting ---
+bool buyCombo13 = false
+bool sellCombo13 = false
+if inBuyCombo and buyCombo < barsToCD
+    // Standard Combo: Close <= Low[2] AND Low <= Low of previous count AND Close <= Close of previous count
+    // Simplified for "Standard" based on common implementations if exact rules vary
+    bool cond1 = close <= low[2]
+    bool cond2 = buyCombo == 0 or low <= prevComboLow
+    bool cond3 = buyCombo == 0 or close <= prevComboClose
+    
+    bool comboMet = false
+    if comboVersion == "Standard"
+        comboMet := cond1 and cond2 and cond3
+    else if comboVersion == "Aggressive"
+        comboMet := cond1 // Just the price flip logic
+    else // Conservative
+        comboMet := cond1 and cond2 and cond3 // Same as standard for now
+    if comboMet
+        buyCombo += 1
+        prevComboLow := low
+        prevComboClose := close
+        if buyCombo == barsToCD
+            buyCombo13 := true
+            inBuyCombo := false
+if inSellCombo and sellCombo < barsToCD
+    bool cond1 = close >= high[2]
+    bool cond2 = sellCombo == 0 or high >= prevComboHigh
+    bool cond3 = sellCombo == 0 or close >= prevComboClose
+    
+    bool comboMet = false
+    if comboVersion == "Standard"
+        comboMet := cond1 and cond2 and cond3
+    else if comboVersion == "Aggressive"
+        comboMet := cond1
+    else
+        comboMet := cond1 and cond2 and cond3
+    if comboMet
+        sellCombo += 1
+        prevComboHigh := high
+        prevComboClose := close
+        if sellCombo == barsToCD
+            sellCombo13 := true
+            inSellCombo := false
+// ===============================
+// 7. RISK LEVEL CALCULATION
+// ===============================
+var float buyRiskLevel = na
+var float sellRiskLevel = na
+var float minTL_Seq = na, var float maxTR_Seq = na
+var float maxTH_Seq = na, var float maxTR_Seq_Sell = na
+if buySetup == 1
+    minTL_Seq := f_trueLow(), maxTR_Seq := f_trueRange()
+if sellSetup == 1
+    maxTH_Seq := f_trueHigh(), maxTR_Seq_Sell := f_trueRange()
+if buySetup > 0
+    if f_trueLow() < minTL_Seq
+        minTL_Seq := f_trueLow(), maxTR_Seq := f_trueRange()
+if sellSetup > 0
+    if f_trueHigh() > maxTH_Seq
+        maxTH_Seq := f_trueHigh(), maxTR_Seq_Sell := f_trueRange()
+if inBuyCD and close <= low[2]
+    if f_trueLow() < minTL_Seq
+        minTL_Seq := f_trueLow(), maxTR_Seq := f_trueRange()
+if inSellCD and close >= high[2]
+    if f_trueHigh() > maxTH_Seq
+        maxTH_Seq := f_trueHigh(), maxTR_Seq_Sell := f_trueRange()
+if buy13 or buyCombo13
+    buyRiskLevel := minTL_Seq - (maxTR_Seq * riskMult)
+if sell13 or sellCombo13
+    sellRiskLevel := maxTH_Seq + (maxTR_Seq_Sell * riskMult)
+// ===============================
+// 8. VISUALIZATION
+// ===============================
+var label[] activeSetupLabels = array.new_label()
+f_clearSetupLabels() =>
+    if array.size(activeSetupLabels) > 0
+        for i = 0 to array.size(activeSetupLabels) - 1
+            label.delete(array.get(activeSetupLabels, i))
+        array.clear(activeSetupLabels)
+if buySetup == 0 and sellSetup == 0
+    f_clearSetupLabels()
+if showSetup
+    if showSetupProgress and buySetup > 0 and buySetup < barsToSetup
+        lbl = label.new(bar_index, low, str.tostring(buySetup), yloc=yloc.belowbar, style=label.style_none, textcolor=color.blue, size=labelSize)
+        array.push(activeSetupLabels, lbl)
+    if buySetup == barsToSetup
+        if hideSetup18
+            f_clearSetupLabels()
+        col9 = buySetupPerfect ? color.blue : color.gray
+        label.new(bar_index, low, str.tostring(barsToSetup), yloc=yloc.belowbar, style=label.style_none, textcolor=col9, size=size.small)
+    if showSetupProgress and sellSetup > 0 and sellSetup < barsToSetup
+        lbl = label.new(bar_index, high, str.tostring(sellSetup), yloc=yloc.abovebar, style=label.style_none, textcolor=color.blue, size=labelSize)
+        array.push(activeSetupLabels, lbl)
+    if sellSetup == barsToSetup
+        if hideSetup18
+            f_clearSetupLabels()
+        col9 = sellSetupPerfect ? color.blue : color.gray
+        label.new(bar_index, high, str.tostring(barsToSetup), yloc=yloc.abovebar, style=label.style_none, textcolor=col9, size=size.small)
+var label[] activeBuyCDLabels = array.new_label()
+var label[] activeSellCDLabels = array.new_label()
+f_clearCDLabels(id) =>
+    arr = id==1 ? activeBuyCDLabels : activeSellCDLabels
+    if array.size(arr) > 0
+        for i = 0 to array.size(arr) - 1
+            label.delete(array.get(arr, i))
+        array.clear(arr)
+// Recycle Visuals
+if recycleBuy
+    label.new(bar_index, low, "R", yloc=yloc.belowbar, style=label.style_none, textcolor=color.red, size=size.small)
+if recycleSell
+    label.new(bar_index, high, "R", yloc=yloc.abovebar, style=label.style_none, textcolor=color.green, size=size.small)
+if showSeqCD
+    if buyDefer
+        if showSeqCDProgress
+            lbl = label.new(bar_index, low, "+", yloc=yloc.belowbar, style=label.style_none, textcolor=color.new(color.green, 0), size=labelSize)
+            array.push(activeBuyCDLabels, lbl)
+    else if inBuyCD and buyCD > 0 and buyCD < barsToCD
+        if showSeqCDProgress
+            lbl = label.new(bar_index, low, str.tostring(buyCD), yloc=yloc.belowbar, style=label.style_none, textcolor=color.new(color.green, 0), size=labelSize)
+            array.push(activeBuyCDLabels, lbl)
+    
+    if buy13
+        if dispFullSeries == "Active only"
+            f_clearCDLabels(1)
+        col13 = rsiBuyOK ? color.new(color.green, 0) : color.new(color.green, 70)
+        label.new(bar_index, low, "13", yloc=yloc.belowbar, style=label.style_label_up, color=col13, textcolor=color.white, size=size.small)
+    if sellDefer
+        if showSeqCDProgress
+            lbl = label.new(bar_index, high, "+", yloc=yloc.abovebar, style=label.style_none, textcolor=color.new(color.red, 0), size=labelSize)
+            array.push(activeSellCDLabels, lbl)
+    else if inSellCD and sellCD > 0 and sellCD < barsToCD
+        if showSeqCDProgress
+            lbl = label.new(bar_index, high, str.tostring(sellCD), yloc=yloc.abovebar, style=label.style_none, textcolor=color.new(color.red, 0), size=labelSize)
+            array.push(activeSellCDLabels, lbl)
+    
+    if sell13
+        if dispFullSeries == "Active only"
+            f_clearCDLabels(-1)
+        col13 = rsiSellOK ? color.new(color.red, 0) : color.new(color.red, 70)
+        label.new(bar_index, high, "13", yloc=yloc.abovebar, style=label.style_label_down, color=col13, textcolor=color.white, size=size.small)
+if showComboCD
+    if showComboCDProgress and buyCombo > 0 and buyCombo < barsToCD
+        label.new(bar_index, low, str.tostring(buyCombo), yloc=yloc.belowbar, style=label.style_none, textcolor=#00FF0099, size=size.tiny)
+    if buyCombo13
+        col13 = rsiBuyOK ? #00FF00 : #00FF004D
+        label.new(bar_index, low, "C13", yloc=yloc.belowbar, style=label.style_label_up, color=col13, textcolor=#000000, size=size.small)
+        
+    if showComboCDProgress and sellCombo > 0 and sellCombo < barsToCD
+        label.new(bar_index, high, str.tostring(sellCombo), yloc=yloc.abovebar, style=label.style_none, textcolor=#FF00FF99, size=size.tiny)
+    if sellCombo13
+        col13 = rsiSellOK ? #FF00FF : #FF00FF4D
+        label.new(bar_index, high, "C13", yloc=yloc.abovebar, style=label.style_label_down, color=col13, textcolor=#FFFFFF, size=size.small)
+var line[] arrTDST_S = array.new_line()
+var line[] arrTDST_R = array.new_line()
+var bool[] arrTDST_S_Qual = array.new_bool()
+var bool[] arrTDST_R_Qual = array.new_bool()
+if showTDST
+    // Buy Setup (9) -> Creates RESISTANCE (Red)
+    if buySetup == barsToSetup
+        // Qualified if Perfected (Solid), Disqualified if Unperfected (Dashed)
+        bool isQual = not useBreakoutQual or buySetupPerfect
+        style = isQual ? line.style_solid : line.style_dashed
+        l = line.new(bar_index, tdstResistance, bar_index+1, tdstResistance, extend=extend.right, color=color.red, style=style, width=2)
+        array.push(arrTDST_R, l)
+        array.push(arrTDST_R_Qual, isQual)
+        if showTDSTLbl
+            label.new(bar_index, tdstResistance, "TDST Res", style=label.style_none, textcolor=color.red, size=size.tiny)
+    // Sell Setup (9) -> Creates SUPPORT (Green)
+    if sellSetup == barsToSetup
+        bool isQual = not useBreakoutQual or sellSetupPerfect
+        style = isQual ? line.style_solid : line.style_dashed
+        l = line.new(bar_index, tdstSupport, bar_index+1, tdstSupport, extend=extend.right, color=color.green, style=style, width=2)
+        array.push(arrTDST_S, l)
+        array.push(arrTDST_S_Qual, isQual)
+        if showTDSTLbl
+            label.new(bar_index, tdstSupport, "TDST Sup", style=label.style_none, textcolor=color.green, size=size.tiny)
+    // Manage Support Lines (Green)
+    if array.size(arrTDST_S) > 0
+        for i = array.size(arrTDST_S) - 1 to 0
+            l = array.get(arrTDST_S, i)
+            isQual = array.get(arrTDST_S_Qual, i)
+            val = line.get_y1(l)
+            
+            // Stop drawing if price breaks BELOW Support
+            if close < val
+                // Only remove if Qualified (Solid) - as per "Qualified... will stop drawing"
+                // If Disqualified (Dashed), we also remove it to keep chart clean (implied "breakout" invalidates it)
+                line.set_x2(l, bar_index)
+                line.set_extend(l, extend.none)
+                array.remove(arrTDST_S, i)
+                array.remove(arrTDST_S_Qual, i)
+    // Manage Resistance Lines (Red)
+    if array.size(arrTDST_R) > 0
+        for i = array.size(arrTDST_R) - 1 to 0
+            l = array.get(arrTDST_R, i)
+            isQual = array.get(arrTDST_R_Qual, i)
+            val = line.get_y1(l)
+            
+            // Stop drawing if price breaks ABOVE Resistance
+            if close > val
+                line.set_x2(l, bar_index)
+                line.set_extend(l, extend.none)
+                array.remove(arrTDST_R, i)
+                array.remove(arrTDST_R_Qual, i)
+    if array.size(arrTDST_S) > 20
+        array.remove(arrTDST_S, 0)
+        array.remove(arrTDST_S_Qual, 0)
+    if array.size(arrTDST_R) > 20
+        array.remove(arrTDST_R, 0)
+        array.remove(arrTDST_R_Qual, 0)
+if showRiskZone
+    if buy13
+        box.new(bar_index, close, bar_index+5, buyRiskLevel, bgcolor=color.new(color.red, 85), border_color=na)
+    if sell13
+        box.new(bar_index, close, bar_index+5, sellRiskLevel, bgcolor=color.new(color.green, 85), border_color=na)
+// --- MA Cloud & Cross ---
+p50  = plot(showMA50  ? ma50  : na, color=color.teal, linewidth=2, title="MA50")
+p200 = plot(showMA200 ? ma200 : na, color=color.gray, linewidth=2, title="MA200")
+fill(p50, p200, shadeCloud and showMA50 and showMA200 ? color.new(bullRegime ? color.green : color.red, 85) : color.new(color.black, 100))
+plotshape(showCross and maCrossUp, "MA Cross Up", shape.triangleup, location.belowbar, color.green, size=size.small)
+plotshape(showCross and maCrossDn, "MA Cross Dn", shape.triangledown, location.abovebar, color.red, size=size.small)
+// ===============================
+// 9. SIGNAL COMBINATION & STATS
+// ===============================
+// Vol Filter
+volMA  = ta.sma(volume, volLen)
+volOK  = volume > volMA * effVolMul
+rngOK  = rng > atrFT * effRngMul
+passVol= not effUseVolConfirm or (volOK or rngOK)
+// Trend Filter
+emaHTF(tf, len)=> request.security(syminfo.tickerid, tf, ta.ema(close, len))
+emaH = effUseTrend ? emaHTF(effTrendTF, effTrendEMALen) : na
+trendOK_buy  = not effUseTrend or close > emaH
+trendOK_sell = not effUseTrend or close < emaH
+// MA Bounce Filter
+tol = atrFT * effMaTolATR
+bNear50 = not na(ma50)  and (low  <= ma50  + tol) and (close >= ma50)
+bNear200= not na(ma200) and (low  <= ma200 + tol) and (close >= ma200)
+sNear50 = not na(ma50)  and (high >= ma50  - tol) and (close <= ma50)
+sNear200= not na(ma200) and (high >= ma200 - tol) and (close <= ma200)
+maBounceOK_buy = (not effUseMABounce) or (bNear50 or bNear200)
+maBounceOK_sell= (not effUseMABounce) or (sNear50 or sNear200)
+passMA_buy  = (not effUseMATrend or (bullRegime and close >= ma50)) and maBounceOK_buy
+passMA_sell = (not effUseMATrend or (bearRegime and close <= ma50)) and maBounceOK_sell
+// Anchor VWAP Filter
+var float buyPV = na, var float buyVOL = na, var float buyVWAP = na
+var float sellPV= na, var float sellVOL= na, var float sellVWAP= na
+if buySetup == 1
+    buyPV := 0.0, buyVOL := 0.0
+if buySetup > 0
+    buyPV  := nz(buyPV) + (hlc3*volume), buyVOL := nz(buyVOL) + volume
+    buyVWAP := buyVOL>0 ? buyPV/buyVOL : na
+if sellSetup == 1
+    sellPV := 0.0, sellVOL := 0.0
+if sellSetup > 0
+    sellPV  := nz(sellPV) + (hlc3*volume), sellVOL := nz(sellVOL) + volume
+    sellVWAP := sellVOL>0 ? sellPV/sellVOL : na
+vwapOK_buy  = not effUseAnchVWAP or (not na(buyVWAP)  and close >= buyVWAP)
+vwapOK_sell = not effUseAnchVWAP or (not na(sellVWAP) and close <= sellVWAP)
+// ADX Filter
+adxEffMin = (bullRegime or bearRegime) ? math.max(0.0, effAdxMin - adxRelaxMA) : effAdxMin
+adxUp     = adx >= adx[1]
+passADX_buy  = not effUseADX or (adx >= adxEffMin and plusDI > minusDI + effDiGapMin and (not effAdxNeedRise or adxUp))
+passADX_sell = not effUseADX or (adx >= adxEffMin and minusDI > plusDI + effDiGapMin and (not effAdxNeedRise or adxUp))
+rawBuy  = buy13 or buyCombo13
+rawSell = sell13 or sellCombo13
+// MFI Calculation
+mfiVal = ta.mfi(close, mfiLen)
+mfiBuyOK = true
+mfiSellOK = true
+if useMFI
+    if mfiMode == "Reversal"
+        // Buy if MFI < Oversold (Potential Reversal) OR MFI Rising from low
+        mfiBuyOK := mfiVal <= mfiOS or (mfiVal > mfiVal[1] and mfiVal[1] <= mfiOS)
+        // Sell if MFI > Overbought (Potential Reversal) OR MFI Falling from high
+        mfiSellOK := mfiVal >= mfiOB or (mfiVal < mfiVal[1] and mfiVal[1] >= mfiOB)
+    else // Trend
+        // Buy if MFI Rising
+        mfiBuyOK := mfiVal > mfiVal[1]
+        // Sell if MFI Falling
+        mfiSellOK := mfiVal < mfiVal[1]
+// RVOL Calculation
+volAvg = ta.sma(volume, rvolLen)
+rvol = volume / volAvg
+rvolOK = not useRVOL or rvol >= rvolThresh
+// Visual RVOL
+barcolor(showRVOL and rvol >= rvolThresh ? colRVOL : na)
+// Filtered
+buySignal_min  = rawBuy and passADX_buy and passVol and rsiBuyOK and mfiBuyOK and rvolOK
+sellSignal_min = rawSell and passADX_sell and passVol and rsiSellOK and mfiSellOK and rvolOK
+buySignal_all  = rawBuy and trendOK_buy and vwapOK_buy and passMA_buy and passADX_buy and passVol and rsiBuyOK and mfiBuyOK and rvolOK
+sellSignal_all = rawSell and trendOK_sell and vwapOK_sell and passMA_sell and passADX_sell and passVol and rsiSellOK and mfiSellOK and rvolOK
+// Mode Selection
+buySignal = false
+sellSignal = false
+if signalMode == "TD Only"
+    buySignal := rawBuy
+    sellSignal := rawSell
+else if signalMode == "TD+RSI+ADX+Vol"
+    buySignal := buySignal_min
+    sellSignal := sellSignal_min
+else
+    buySignal := buySignal_all
+    sellSignal := sellSignal_all
+// --- TRADE LABELS (B/S) ---
+if showTradeLbl
+    if buySignal
+        label.new(bar_index, low, "B", yloc=yloc.belowbar, style=label.style_label_up, color=color.blue, textcolor=color.white, size=size.small)
+    if sellSignal
+        label.new(bar_index, high, "S", yloc=yloc.abovebar, style=label.style_label_down, color=color.orange, textcolor=color.white, size=size.small)
+// Panel
+var table t = table.new(position.top_right, 1, 3, border_width=1)
+if showPanel
+    header = "TD Ultimate (DeMark) | Mode: " + signalMode
+    table.cell(t, 0, 0, header, text_color=color.white, bgcolor=color.new(color.black, 50))
+    
+    // RSI Display
+    rsiCol = rsiVal < 30 ? color.red : rsiVal > 70 ? color.green : color.white
+    txtRSI = "RSI: " + str.tostring(math.round(rsiVal*10)/10.0)
+    table.cell(t, 0, 1, txtRSI, text_color=rsiCol, bgcolor=color.new(color.black, 50))
+// ===============================
+// 10. ZIGZAG & HARMONICS
+// ===============================
+var line lastZZLine = na
+var bool lastIsHigh = false
+var int lastZZIndex = 0
+var float lastZZPrice = 0.0
+// Pivot History for Harmonics
+var float[] zzPrices = array.new_float()
+var int[] zzIndices = array.new_int()
+var bool[] zzIsHigh = array.new_bool()
+// Detect Pivots
+ph = ta.pivothigh(high, zzDepth, zzDepth)
+pl = ta.pivotlow(low, zzDepth, zzDepth)
+// Helper to add pivot
+f_addPivot(idx, price, isHigh) =>
+    array.push(zzIndices, idx)
+    array.push(zzPrices, price)
+    array.push(zzIsHigh, isHigh)
+    if array.size(zzIndices) > 20 // Keep last 20 pivots
+        array.remove(zzIndices, 0)
+        array.remove(zzPrices, 0)
+        array.remove(zzIsHigh, 0)
+// Helper to update last pivot
+f_updateLastPivot(idx, price) =>
+    if array.size(zzIndices) > 0
+        array.set(zzIndices, array.size(zzIndices)-1, idx)
+        array.set(zzPrices, array.size(zzPrices)-1, price)
+if not na(ph)
+    // Found a Pivot High
+    if not lastIsHigh
+        // Connect Low -> High
+        if showZigZag
+            lastZZLine := line.new(lastZZIndex, lastZZPrice, bar_index[zzDepth], ph, color=colZZ, width=1)
+        lastIsHigh := true
+        lastZZIndex := bar_index[zzDepth]
+        lastZZPrice := ph
+        f_addPivot(bar_index[zzDepth], ph, true)
+    else
+        // Update High if higher
+        if ph > lastZZPrice
+            if showZigZag
+                line.set_xy2(lastZZLine, bar_index[zzDepth], ph)
+            lastZZIndex := bar_index[zzDepth]
+            lastZZPrice := ph
+            f_updateLastPivot(bar_index[zzDepth], ph)
+if not na(pl)
+    // Found a Pivot Low
+    if lastIsHigh
+        // Connect High -> Low
+        if showZigZag
+            lastZZLine := line.new(lastZZIndex, lastZZPrice, bar_index[zzDepth], pl, color=colZZ, width=1)
+        lastIsHigh := false
+        lastZZIndex := bar_index[zzDepth]
+        lastZZPrice := pl
+        f_addPivot(bar_index[zzDepth], pl, false)
+    else
+        // Update Low if lower
+        if pl < lastZZPrice
+            if showZigZag
+                line.set_xy2(lastZZLine, bar_index[zzDepth], pl)
+            lastZZIndex := bar_index[zzDepth]
+            lastZZPrice := pl
+            f_updateLastPivot(bar_index[zzDepth], pl)
+// --- Harmonic Recognition Logic ---
+// We check for patterns whenever a new pivot is confirmed (added).
+// Since we update pivots, we should ideally check on every update, but for simplicity and stability, 
+// we can check on every bar using the current array state, or only when a new leg is formed.
+// Checking on every bar is safer to catch updates.
+// Ratios Helper
+f_ratio(p1, p2, p3, p4) => 
+    math.abs(p2 - p3) / math.abs(p1 - p2)
+// Logic implemented in next block...
+// --- Harmonic Logic ---
+// Helper: Check if ratio is within tolerance
+f_isRatio(val, target, tol) =>
+    val >= target * (1 - tol) and val <= target * (1 + tol)
+// Helper: Check if ratio is within range
+f_inRange(val, minV, maxV) =>
+    val >= minV and val <= maxV
+if showHarmonic and array.size(zzPrices) >= 5
+    // Get last 5 pivots for XABCD (Indices: 0=D, 1=C, 2=B, 3=A, 4=X)
+    // Note: Array is pushed, so last element is latest.
+    // sz = size. p0=Last(D), p1=C, p2=B, p3=A, p4=X
+    sz = array.size(zzPrices)
+    pD = array.get(zzPrices, sz-1), iD = array.get(zzIndices, sz-1)
+    pC = array.get(zzPrices, sz-2), iC = array.get(zzIndices, sz-2)
+    pB = array.get(zzPrices, sz-3), iB = array.get(zzIndices, sz-3)
+    pA = array.get(zzPrices, sz-4), iA = array.get(zzIndices, sz-4)
+    pX = array.get(zzPrices, sz-5), iX = array.get(zzIndices, sz-5)
+    
+    // Calculate Leg Lengths (Absolute)
+    XA = math.abs(pX - pA)
+    AB = math.abs(pA - pB)
+    BC = math.abs(pB - pC)
+    CD = math.abs(pC - pD)
+    XC = math.abs(pX - pC)
+    XD = math.abs(pX - pD)
+    
+    // Ratios
+    ret_B_XA = XA != 0 ? AB / XA : 0 // Retracement of B relative to XA (Wait, AB length / XA length? No. Retracement is vertical distance)
+    // Correct Retracement Calculation:
+    // Retracement B of XA = |B-A| / |X-A| ? No.
+    // If X=0, A=10, B=6. Retracement is (10-6)/(10-0) = 0.4? No, that's from top.
+    // Standard Fib Retracement: (High - Retrace) / (High - Low).
+    // Let's use vertical distances.
+    // X->A is the leg. B retraces XA.
+    // Ratio = |A-B| / |X-A|
+    
+    r_AB_XA = XA != 0 ? AB / XA : 0
+    r_BC_AB = AB != 0 ? BC / AB : 0
+    r_CD_BC = BC != 0 ? CD / BC : 0
+    r_AD_XA = XA != 0 ? XD / XA : 0 // Total retracement D of XA
+    r_CD_XA = XA != 0 ? CD / XA : 0 // Extension D of XA (for Crab/Butterfly)
+    r_XC_XA = XA != 0 ? XC / XA : 0 // For Cypher C extension
+    r_CD_XC = XC != 0 ? CD / XC : 0 // For Cypher D retracement
+    
+    // Shark Ratios (O-X-A-B-C) -> Map to X-A-B-C-D for code consistency
+    // User's O=X, X=A, A=B, B=C, C=D
+    // Leg 1: XA (User OX). Leg 2: AB (User XA). Leg 3: BC (User AB). Leg 4: CD (User BC).
+    // Shark:
+    // AB ext XA: 1.13 - 1.618  -> Code: r_BC_AB (Wait, User XA is Code AB. User AB is Code BC)
+    // Let's stick to XABCD naming for code.
+    // Shark (X-A-B-C-D):
+    // C ext XA: 1.13 - 1.618 (r_XC_XA ?) No.
+    // Let's map carefully.
+    // User: O, X, A, B, C.
+    // Code: pX, pA, pB, pC, pD.
+    // User O -> Code pX
+    // User X -> Code pA
+    // User A -> Code pB
+    // User B -> Code pC
+    // User C -> Code pD
+    // Ratios:
+    // AB (Code BC) is 1.13-1.618 of XA (Code AB). -> r_BC_AB
+    // BC (Code CD) is 1.618-2.24 of AB (Code BC). -> r_CD_BC
+    // BC (Code CD) is 0.886-1.13 of OX (Code XA). -> r_CD_XA (Wait, CD / XA)
+    
+    // Pattern Flags
+    isGartley = f_isRatio(r_AB_XA, 0.618, harmTol) and f_isRatio(r_AD_XA, 0.786, harmTol)
+    isBat     = f_inRange(r_AB_XA, 0.382, 0.50)    and f_isRatio(r_AD_XA, 0.886, harmTol)
+    isButterfly=f_isRatio(r_AB_XA, 0.786, harmTol) and f_inRange(r_CD_XA, 1.27, 1.618)
+    isCrab    = f_inRange(r_AB_XA, 0.382, 0.618)   and f_isRatio(r_CD_XA, 1.618, harmTol)
+    isCypher  = f_inRange(r_AB_XA, 0.382, 0.618)   and f_inRange(r_XC_XA, 1.13, 1.414) and f_isRatio(r_CD_XC, 0.786, harmTol)
+    isShark   = f_inRange(r_BC_AB, 1.13, 1.618)    and f_inRange(r_CD_BC, 1.618, 2.24) and f_inRange(r_CD_XA, 0.886, 1.13)
+    isABCD    = f_inRange(r_BC_AB, 0.382, 0.886)   and f_inRange(r_CD_BC, 1.13, 2.618) and f_isRatio(AB, CD, 0.2) // AB approx CD
+    
+    // Determine Pattern Name
+    string patName = na
+    color patCol = na
+    if isGartley
+        patName := "Gartley", patCol := #00FF00 // Green
+    else if isBat
+        patName := "Bat", patCol := #0000FF // Blue
+    else if isButterfly
+        patName := "Butterfly", patCol := #FF00FF // Magenta
+    else if isCrab
+        patName := "Crab", patCol := #FF0000 // Red
+    else if isCypher
+        patName := "Cypher", patCol := #FFA500 // Orange
+    else if isShark
+        patName := "Shark", patCol := #00FFFF // Cyan
+    else if isABCD
+        patName := "ABCD", patCol := color.black // Black
+        
+    // Draw Pattern (Only if not already drawn for this D)
+    // We use a unique ID for the pattern based on D's index
+    var int lastPatIndex = 0
+    if not na(patName) and iD != lastPatIndex
+        lastPatIndex := iD
+        // Draw Lines X-A-B-C-D
+        line.new(iX, pX, iA, pA, color=patCol, width=2)
+        line.new(iA, pA, iB, pB, color=patCol, width=2)
+        line.new(iB, pB, iC, pC, color=patCol, width=2)
+        line.new(iC, pC, iD, pD, color=patCol, width=2)
+        // Connect X-B and B-D for visual (classic harmonic look)
+        line.new(iX, pX, iB, pB, color=patCol, width=1, style=line.style_dashed)
+        line.new(iB, pB, iD, pD, color=patCol, width=1, style=line.style_dashed)
+        // Connect X-D (Measurement)
+        line.new(iX, pX, iD, pD, color=patCol, width=1, style=line.style_dotted)
+        
+        // Label
+        label.new(iD, pD, patName, style=label.style_label_down, color=patCol, textcolor=color.black, size=size.small)
+        
+        // Targets & Stops
+        if showTargets
+            // Target at C (or B for Shark)
+            float targetPrice = isShark ? pB : pC
+            line.new(iD, targetPrice, iD+10, targetPrice, color=color.green, style=line.style_dashed, width=2)
+            label.new(iD+10, targetPrice, "TP-" + patName + ": " + str.tostring(targetPrice, format.mintick), style=label.style_label_left, textcolor=color.green, color=color.new(color.green, 90))
+            
+            // Stop at X (or slightly beyond D for extension patterns)
+            // For Gartley/Bat/Cypher: Stop at X is standard.
+            // For Butterfly/Crab/Shark/ABCD: D extends beyond X, so Stop must be beyond D.
+            float stopPrice = na
+            bool isExtension = isButterfly or isCrab or isShark or isABCD
+            
+            if isExtension
+                // Place Stop 20% of the CD leg beyond D
+                // If Bullish (C > D), Stop < D. (pD - pC) is negative. pD + neg = lower. Correct.
+                // If Bearish (C < D), Stop > D. (pD - pC) is positive. pD + pos = higher. Correct.
+                // For Shark, the last leg is BC (in code terms CD), so this logic holds.
+                stopPrice := pD + (pD - pC) * 0.2 
+            else
+                stopPrice := pX
+            
+            line.new(iD, stopPrice, iD+10, stopPrice, color=color.red, style=line.style_dashed, width=2)
+            label.new(iD+10, stopPrice, "SL-" + patName + ": " + str.tostring(stopPrice, format.mintick), style=label.style_label_left, textcolor=color.red, color=color.new(color.red, 90))
+// Alerts
+alertcondition(buy13, "TD Buy 13", "Sequential Buy 13")
+alertcondition(sell13, "TD Sell 13", "Sequential Sell 13")
+alertcondition(buyCombo13, "Combo Buy 13", "Combo Buy 13")
+alertcondition(sellCombo13, "Combo Sell 13", "Combo Sell 13")
+alertcondition(maCrossUp, "MA Cross Up", "MA 50/200 Cross Up")
+alertcondition(maCrossDn, "MA Cross Down", "MA 50/200 Cross Down")
+// Filtered Alerts
+alertcondition(buySignal, "Filtered Buy Signal", "Buy Signal (All Filters Met)")
+alertcondition(sellSignal, "Filtered Sell Signal", "Sell Signal (All Filters Met)")
